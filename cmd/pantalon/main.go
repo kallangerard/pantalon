@@ -35,6 +35,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 	showVersion := fs.Bool("version", false, "Print the version and exit")
 	outputFormat := fs.String("output-format", "json", "Output format: json or yaml")
 	changedDirs := fs.String("changed-dirs", "", `JSON array of changed directories; filters output to matching configs (e.g. '["terraform/compute/environments/dev"]')`)
+	var changedSince changedSinceFlag
+	fs.Var(&changedSince, "changed-since", "Git revision; filters output to configs touched by files changed between it and HEAD (e.g. 'HEAD^1')")
 	var globs pathGlobs
 	fs.Var(&globs, "path-glob", "Doublestar glob pattern to filter configurations by directory path (repeatable, OR logic)")
 	var selector selectorFlag
@@ -69,9 +71,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 
 	items, err := pantalon.Filter(unfiltered, pantalon.FilterOptions{
-		ChangedDirs: *changedDirs,
-		PathGlobs:   globs,
-		Selector:    selector.value,
+		ChangedDirs:  *changedDirs,
+		ChangedSince: changedSince.value,
+		PathGlobs:    globs,
+		Selector:     selector.value,
 	})
 	if err != nil {
 		return wrap("Error filtering items", err)

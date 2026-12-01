@@ -44,11 +44,31 @@ func ParseChangedDirs(j []byte) ([]string, error) {
 // A configuration is selected when a changed directory is within its own
 // directory (or contains it), or matches its dependencies.paths.
 func ChangedFiles(allItems []ConfigurationItem, changedDirs []string) ([]ConfigurationItem, error) {
+	return selectChanged(allItems, changedDirs, true)
+}
+
+// ChangedPaths filters configurations by changed file paths, such as those
+// reported by git. A file selects a configuration when it is within the
+// configuration's directory, or its directory matches dependencies.paths.
+//
+// Unlike ChangedFiles, a file never selects the configurations below its own
+// directory, so a changed README.md at the repository root selects nothing.
+func ChangedPaths(allItems []ConfigurationItem, changedFiles []string) ([]ConfigurationItem, error) {
+	dirs := make([]string, len(changedFiles))
+	for i, f := range changedFiles {
+		dirs[i] = path.Dir(f)
+	}
+	return selectChanged(allItems, dirs, false)
+}
+
+// selectChanged keeps configurations matched by any of dirs. With
+// includeParents, a dir containing a configuration's directory matches it too.
+func selectChanged(allItems []ConfigurationItem, dirs []string, includeParents bool) ([]ConfigurationItem, error) {
 	filteredCfgs := make([]ConfigurationItem, 0)
 
 	for _, cfg := range allItems {
-		for _, dir := range changedDirs {
-			matched := isWithin(dir, cfg.Dir) || isWithin(cfg.Dir, dir)
+		for _, dir := range dirs {
+			matched := isWithin(dir, cfg.Dir) || (includeParents && isWithin(cfg.Dir, dir))
 			if !matched && cfg.Dependencies != nil {
 				var err error
 				matched, err = matchesDependencyPaths(dir, cfg.Dependencies.Paths)

@@ -1,0 +1,4 @@
+exit: 1
+--- stdout ---
+--- stderr ---
+Error filtering items: git diff against "HEAD^1" failed: fatal: not a git repository (or any of the parent directories): .git (in a shallow clone, fetch enough history to include it)

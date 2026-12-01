@@ -1,0 +1,4 @@
+exit: 1
+--- stdout ---
+--- stderr ---
+Error filtering items: git diff against "nope" failed: fatal: bad revision 'nope' (in a shallow clone, fetch enough history to include it)

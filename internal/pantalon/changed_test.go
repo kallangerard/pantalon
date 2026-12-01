@@ -460,3 +460,59 @@ func TestChangedDirs_Dependencies(t *testing.T) {
 		})
 	}
 }
+
+// ChangedPaths matches files, so a file only selects the configuration that
+// contains it; it never cascades to configurations below its directory.
+func TestChangedPaths(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfgPath     string
+		deps        []string
+		changedFile string
+		want        bool
+	}{
+		{"file in config dir", "a/dev/pantalon.yaml", nil, "a/dev/main.tf", true},
+		{"file below config dir", "a/dev/pantalon.yaml", nil, "a/dev/modules/x/main.tf", true},
+		{"marker file itself", "a/dev/pantalon.yaml", nil, "a/dev/pantalon.yaml", true},
+		{"root file does not select child config", "a/dev/pantalon.yaml", nil, "README.md", false},
+		{"parent dir file does not select child config", "a/dev/pantalon.yaml", nil, "a/main.tf", false},
+		{"sibling with shared prefix", "a/dev/pantalon.yaml", nil, "a/dev-2/main.tf", false},
+		{"root config selected by any file", "pantalon.yaml", nil, "a/dev/main.tf", true},
+		{"root config selected by root file", "pantalon.yaml", nil, "README.md", true},
+		{"dependency matches file dir", "a/dev/pantalon.yaml", []string{"modules/**"}, "modules/net/main.tf", true},
+		{"dependency matches file in base dir", "a/dev/pantalon.yaml", []string{"modules/**"}, "modules/README.md", true},
+		{"negated dependency", "a/dev/pantalon.yaml", []string{"modules/**", "!modules/old"}, "modules/old/main.tf", false},
+		// Dependency patterns match directories, as with --changed-dirs: a file
+		// directly in "modules" is not in a directory matching "modules/*".
+		{"dependency matches dirs not files", "a/dev/pantalon.yaml", []string{"modules/*"}, "modules/README.md", false},
+		{"root dependency selects on root file", "a/dev/pantalon.yaml", []string{"."}, "README.md", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, err := MarshalItems([]TerraformConfiguration{
+				{Metadata: Metadata{Name: "item1"}, Dependencies: Dependencies{Paths: tt.deps}, Path: tt.cfgPath},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			filteredCfgs, err := ChangedPaths(items, []string{tt.changedFile})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			assert.Equal(t, tt.want, len(filteredCfgs) == 1)
+		})
+	}
+}
+
+func TestChangedPaths_NoFilesSelectsNothing(t *testing.T) {
+	items, err := MarshalItems([]TerraformConfiguration{{Metadata: Metadata{Name: "item1"}, Path: "pantalon.yaml"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filteredCfgs, err := ChangedPaths(items, nil)
+	assert.NoError(t, err)
+	assert.Empty(t, filteredCfgs)
+}

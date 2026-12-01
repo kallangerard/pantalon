@@ -127,7 +127,7 @@ The following command will list all configurations within the current directory:
                     └── main.tf
 ```
 
-Pantalon is always ran from the current working directory, and should always be ran from the root of the git repository. This is important to ensure simple integration with tools like changed-files as well as passing correct paths to GitHub Workflow job matrixes.
+Pantalon is always ran from the current working directory, and should always be ran from the root of the git repository. This is important so that changed paths from git match configuration directories, and so that correct paths are passed to GitHub Workflow job matrixes.
 
 ```shell
 pantalon --output-format=yaml
@@ -218,35 +218,55 @@ pantalon --output-format=yaml
     gcp-service-account: infrastructure@pantalon-qa.iam.gserviceaccount.com
 ```
 
+### Changed Since a Git Revision
+
+Pantalon can filter configurations to those touched by files changed between a git revision and `HEAD`:
+
+```shell
+pantalon --output-format=yaml --changed-since=origin/main
+```
+
+Pantalon runs `git` itself, so no other tooling is needed. A changed file selects a configuration when:
+
+- the file is within the configuration's `dir` (at any depth), or
+- the file's directory matches the configuration's [`dependencies.paths`](#dependencies).
+
+Deleted files count as changes, and a moved file counts at both its old and new path, so removing a `.tf` file from a configuration selects it.
+
+A file never selects configurations *below* its own directory, so changing `README.md` at the repository root, or `terraform/compute/variables.tf`, does not select every configuration under it. The exception is a configuration at the repository root itself, which contains every file.
+
+The revision must be present in the checkout. In a `pull_request` workflow, `actions/checkout` checks out a merge commit whose first parent is the base branch, so `HEAD^1` selects exactly the pull request's changes with `fetch-depth: 2`:
+
+```yaml
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 2
+
+    - name: Get Pantalon Configs
+      run: pantalon --changed-since=HEAD^1
+```
+
+An empty or unknown revision is an error rather than selecting everything, so a mis-templated CI variable fails the job. `--changed-since` cannot be combined with `--changed-dirs`.
+
 ### Changed Directories
 
-Pantalon can filter configurations based on the directories changed in the git commit.
+Alternatively, pass the changed directories yourself, for example from a CI system other than git:
 
 ```shell
 pantalon --output-format=yaml --changed-dirs='["terraform/compute/environments/dev","terraform/data/environments/dev"]'
 ```
 
-The changed-dirs argument has been designed to be supplied by [tj-actions/changed-files](https://github.com/tj-actions/changed-files) using the `dir_names` option.
-
-```yaml
-    - name: Run changed-files with dir_names
-      id: changed-files-dir-names
-      uses: tj-actions/changed-files@v45
-      with:
-        dir_names: "true"
-        json: "true"
-        escape_json: "false"
-```
-
-`json` makes changed-files emit a JSON array rather than a space-separated list, and `escape_json: "false"` keeps the quotes unescaped so Pantalon can parse it.
+`--changed-dirs` takes a JSON array, such as the output of [tj-actions/changed-files](https://github.com/tj-actions/changed-files) with `dir_names: "true"`, `json: "true"` and `escape_json: "false"`.
 
 Entries are normalised before matching, so `a/dev/`, `./a/dev` and `a/dev` are equivalent, and an empty entry is treated as the repository root (matching every configuration). Absolute paths and paths that leave the repository (`../`) are rejected with an error.
+
+Unlike `--changed-since`, a changed directory also selects the configurations below it, so `["terraform/compute"]` or `["."]` selects every configuration under that directory.
 
 Each matching configuration is only emitted once, even if multiple entries in `--changed-dirs` fall within the same configuration's directory (for example, separate files changed in two different submodules of the same root module). This avoids generating duplicate matrix jobs for the same `pantalon.yaml`.
 
 ### Dependencies
 
-A configuration often depends on directories outside its own, such as shared child modules. List them under `dependencies.paths` so that changes there also select the configuration when using `--changed-dirs`:
+A configuration often depends on directories outside its own, such as shared child modules. List them under `dependencies.paths` so that changes there also select the configuration when using `--changed-since` or `--changed-dirs`:
 
 ```yaml
 apiVersion: pantalon.kallan.dev/v1alpha1
@@ -267,9 +287,9 @@ Patterns follow the style of GitHub Actions [`on.<event>.paths`](https://docs.gi
 - A pattern matches a directory and everything below it, so `terraform/shared/providers`, `terraform/shared/providers/**` and `terraform/compute/modules/*/v2` all match changes in subdirectories too.
 - A leading `!` excludes directories matched by earlier patterns. Patterns are evaluated in order and the last match wins, so the first pattern cannot be negated. Quote negated patterns, as `!` is special in YAML.
 - Exclusions only apply to dependencies. Changes within the configuration's own directory always select it.
-- `--changed-dirs` contains directories, not files, so file patterns such as `**/*.tf` will not match them.
+- Patterns match directories, not files: `--changed-since` matches each changed file's directory, so file patterns such as `**/*.tf` will not match.
 
-Changing `terraform/compute/modules/template/v2` would then select every compute configuration except `compute-prod`:
+Changing a file in `terraform/compute/modules/template/v2` would then select every compute configuration except `compute-prod`:
 
 ```shell
 pantalon --output-format=yaml --changed-dirs='["terraform/compute/modules/template/v2"]'
@@ -291,7 +311,7 @@ pantalon --output-format=yaml --changed-dirs='["terraform/compute/modules/templa
   ...
 ```
 
-`dependencies` is included in the output when set, and omitted otherwise. `--path-glob` and `--selector` match only the configuration's own `dir` and labels; dependencies affect `--changed-dirs` only.
+`dependencies` is included in the output when set, and omitted otherwise. `--path-glob` and `--selector` match only the configuration's own `dir` and labels; dependencies affect `--changed-since` and `--changed-dirs` only.
 
 ### Path Glob Filtering
 

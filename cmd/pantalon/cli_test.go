@@ -47,7 +47,14 @@ type cliCase struct {
 	args  []string
 	env   []string
 	files map[string]string // fixture written to a temp dir; if nil, run in examples/
+	// gitChanges, when non-nil, makes the fixture a git repository: files are
+	// committed, then these changes are applied and committed on top.
+	gitChanges map[string]string
+	subdir     string // run pantalon in this subdirectory of the fixture
 }
+
+// deleteFile as a gitChanges value removes the file.
+const deleteFile = "\x00delete"
 
 var cliCases = []cliCase{
 	{name: "default-json"},
@@ -100,6 +107,78 @@ context:
 			"b/pantalon.yaml": header + "metadata: {name: b}\n",
 		},
 	},
+	{
+		name: "changed-since",
+		args: []string{"--changed-since=HEAD^1"},
+		files: map[string]string{
+			"README.md":         "hi\n",
+			"a/pantalon.yaml":   header + "metadata: {name: a}\n",
+			"a/main.tf":         "\n",
+			"b/pantalon.yaml":   header + "metadata: {name: b}\n",
+			"b/old.tf":          "\n",
+			"c/pantalon.yaml":   header + "metadata: {name: c}\n",
+			"d/pantalon.yaml":   header + "metadata: {name: d}\ndependencies: {paths: [\"modules/**\"]}\n",
+			"modules/x/main.tf": "\n",
+		},
+		// a modified, b has a deleted file; c is untouched and must not be
+		// selected by the root README change; d depends on modules.
+		gitChanges: map[string]string{
+			"README.md":         "changed\n",
+			"a/main.tf":         "changed\n",
+			"b/old.tf":          deleteFile,
+			"modules/x/main.tf": "changed\n",
+		},
+	},
+	{
+		name: "changed-since-rename",
+		args: []string{"--changed-since=HEAD^1"},
+		files: map[string]string{
+			"a/pantalon.yaml": header + "metadata: {name: a}\n",
+			"a/moved.tf":      "resource {}\n",
+			"b/pantalon.yaml": header + "metadata: {name: b}\n",
+			"c/pantalon.yaml": header + "metadata: {name: c}\n",
+		},
+		// A file moved from a to b selects both.
+		gitChanges: map[string]string{"a/moved.tf": deleteFile, "b/moved.tf": "resource {}\n"},
+	},
+	{
+		name:   "changed-since-subdir",
+		args:   []string{"--changed-since=HEAD^1"},
+		subdir: "infra",
+		files: map[string]string{
+			"infra/a/pantalon.yaml": header + "metadata: {name: a}\n",
+			"infra/a/main.tf":       "\n",
+			"infra/b/pantalon.yaml": header + "metadata: {name: b}\n",
+		},
+		// Paths are relative to where pantalon runs; changes outside it are ignored.
+		gitChanges: map[string]string{"infra/a/main.tf": "changed\n", "app/main.go": "\n"},
+	},
+	{
+		name:       "changed-since-no-changes",
+		args:       []string{"--changed-since=HEAD"},
+		files:      map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
+		gitChanges: map[string]string{},
+	},
+	{
+		name:       "changed-since-unknown-rev",
+		args:       []string{"--changed-since=nope"},
+		files:      map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
+		gitChanges: map[string]string{},
+	},
+	{
+		name:       "changed-since-option-injection",
+		args:       []string{"--changed-since=--output=x"},
+		files:      map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
+		gitChanges: map[string]string{},
+	},
+	{
+		name:  "changed-since-not-git-repo",
+		args:  []string{"--changed-since=HEAD^1"},
+		files: map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
+	},
+	{name: "changed-since-empty", args: []string{"--changed-since="}},
+	{name: "changed-since-twice", args: []string{"--changed-since=a", "--changed-since=b"}},
+	{name: "changed-since-with-changed-dirs", args: []string{"--changed-since=HEAD", `--changed-dirs=["a"]`}},
 	{
 		name: "duplicate-name",
 		files: map[string]string{
@@ -173,8 +252,22 @@ func runCLI(t *testing.T, c cliCase) string {
 		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
 	}
 
+	if c.gitChanges != nil {
+		gitCommit(t, dir, "base")
+		for name, content := range c.gitChanges {
+			p := filepath.Join(dir, name)
+			if content == deleteFile {
+				require.NoError(t, os.Remove(p))
+				continue
+			}
+			require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+			require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+		}
+		gitCommit(t, dir, "change")
+	}
+
 	cmd := exec.Command(binary, c.args...)
-	cmd.Dir = dir
+	cmd.Dir = filepath.Join(dir, c.subdir)
 	cmd.Env = append(os.Environ(), "GITHUB_ACTIONS=")
 	cmd.Env = append(cmd.Env, c.env...)
 	var stdout, stderr bytes.Buffer
@@ -189,6 +282,27 @@ func runCLI(t *testing.T, c cliCase) string {
 	// The log package timestamps stderr lines; that is noise, not contract.
 	stderrText := logTimestamp.ReplaceAllString(stderr.String(), "")
 	return fmt.Sprintf("exit: %d\n--- stdout ---\n%s--- stderr ---\n%s", code, stdout.String(), stderrText)
+}
+
+// gitCommit commits everything in dir, creating the repository if needed,
+// isolated from the user's git configuration.
+func gitCommit(t *testing.T, dir, msg string) {
+	t.Helper()
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"add", "-A"},
+		{"commit", "-q", "--allow-empty", "-m", msg},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %v: %s", args, out)
+	}
 }
 
 func TestCLIGolden(t *testing.T) {
