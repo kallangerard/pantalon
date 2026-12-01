@@ -17,17 +17,13 @@ jobs:
       configs: ${{ steps.pantalon.outputs.configs }}
 
     steps:
+      # pull_request checks out a merge commit; depth 2 includes its first
+      # parent (the base branch), which --changed-since=HEAD~1 diffs against.
+      # HEAD~1 is only right for this pull_request checkout: for push or
+      # merge_group, see "Choosing the revision" in the README.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - name: Run changed-files with dir_names
-        id: changed-dirs
-        uses: tj-actions/changed-files@v45
-        with:
-          dir_names: "true"
-          json: "true"
-          escape_json: "false"
+          fetch-depth: 2
 
       - name: Install Pantalon
         env:
@@ -48,10 +44,8 @@ jobs:
 
       - name: Get Pantalon Configs
         id: pantalon
-        env:
-          CHANGED_DIRS: ${{ steps.changed-dirs.outputs.all_changed_files }}
         run: |
-          CONFIGS=$(pantalon --changed-dirs="${CHANGED_DIRS}")
+          CONFIGS=$(pantalon --changed-since=HEAD~1)
 
           echo "Configs: "
           echo "$CONFIGS" | jq '.'

@@ -14,6 +14,8 @@ Usage:
 Flags:
   -changed-dirs string
     	JSON array of changed directories; filters output to matching configs (e.g. '["terraform/compute/environments/dev"]')
+  -changed-since value
+    	Git revision; filters output to configs touched by files changed between it and HEAD (e.g. 'HEAD~1')
   -help
     	Show help
   -l value
@@ -32,6 +34,7 @@ Examples:
   pantalon --output-format=yaml
   pantalon --version
   pantalon --changed-dirs='["terraform/compute/environments/dev"]'
+  pantalon --changed-since=HEAD~1
   pantalon --path-glob='terraform/compute/**'
   pantalon --path-glob='terraform/compute/**' --path-glob='terraform/data/**'
   pantalon -l 'environment=prod'

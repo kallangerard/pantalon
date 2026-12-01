@@ -36,6 +36,26 @@ func (s *selectorFlag) Set(v string) error {
 	return nil
 }
 
+// changedSinceFlag implements flag.Value for --changed-since. Like
+// selectorFlag it rejects blank or repeated values: an empty CI variable must
+// fail rather than silently select every configuration.
+type changedSinceFlag struct {
+	value string
+	set   bool
+}
+
+func (c *changedSinceFlag) String() string { return c.value }
+func (c *changedSinceFlag) Set(v string) error {
+	if c.set {
+		return errors.New("changed-since may only be given once")
+	}
+	if strings.TrimSpace(v) == "" {
+		return errors.New("changed-since must not be empty; omit the flag to select all configurations")
+	}
+	c.value, c.set = v, true
+	return nil
+}
+
 func usage(fs *flag.FlagSet) func() {
 	return func() {
 		w := fs.Output()
@@ -57,6 +77,7 @@ Examples:
   pantalon --output-format=yaml
   pantalon --version
   pantalon --changed-dirs='["terraform/compute/environments/dev"]'
+  pantalon --changed-since=HEAD~1
   pantalon --path-glob='terraform/compute/**'
   pantalon --path-glob='terraform/compute/**' --path-glob='terraform/data/**'
   pantalon -l 'environment=prod'

@@ -1,0 +1,5 @@
+exit: 0
+--- stdout ---
+[{"name": "root", "path": "pantalon.yaml", "dir": ".", "labels": {}, "context": {}}]
+
+--- stderr ---
