@@ -10,7 +10,8 @@ type FilterOptions struct {
 	// ChangedDirs is a JSON array of changed directories, as given to --changed-dirs.
 	ChangedDirs string
 	// ChangedSince is a git revision; configurations touched by files changed
-	// between it and HEAD are kept. See ChangedPaths.
+	// between it and HEAD are kept. git runs in the process's working
+	// directory, whatever fs.FS was given to Discover. See GitChangedDirs.
 	ChangedSince string
 	PathGlobs    []string
 	// Selector is a label selector such as "env=prod,team in (a,b)".
@@ -24,11 +25,11 @@ func Filter(items []ConfigurationItem, opts FilterOptions) ([]ConfigurationItem,
 	}
 
 	if opts.ChangedSince != "" {
-		files, err := GitChangedFiles(opts.ChangedSince)
+		dirs, submodules, err := GitChangedDirs(opts.ChangedSince)
 		if err != nil {
 			return nil, err
 		}
-		items, err = ChangedPaths(items, files)
+		items, err = ChangedDirsWithin(items, dirs, submodules)
 		if err != nil {
 			return nil, fmt.Errorf("error filtering changed files: %w", err)
 		}

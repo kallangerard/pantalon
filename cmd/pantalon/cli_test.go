@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -109,7 +110,7 @@ context:
 	},
 	{
 		name: "changed-since",
-		args: []string{"--changed-since=HEAD^1"},
+		args: []string{"--changed-since=HEAD~1"},
 		files: map[string]string{
 			"README.md":         "hi\n",
 			"a/pantalon.yaml":   header + "metadata: {name: a}\n",
@@ -131,7 +132,7 @@ context:
 	},
 	{
 		name: "changed-since-rename",
-		args: []string{"--changed-since=HEAD^1"},
+		args: []string{"--changed-since=HEAD~1"},
 		files: map[string]string{
 			"a/pantalon.yaml": header + "metadata: {name: a}\n",
 			"a/moved.tf":      "resource {}\n",
@@ -143,7 +144,7 @@ context:
 	},
 	{
 		name:   "changed-since-subdir",
-		args:   []string{"--changed-since=HEAD^1"},
+		args:   []string{"--changed-since=HEAD~1"},
 		subdir: "infra",
 		files: map[string]string{
 			"infra/a/pantalon.yaml": header + "metadata: {name: a}\n",
@@ -152,6 +153,47 @@ context:
 		},
 		// Paths are relative to where pantalon runs; changes outside it are ignored.
 		gitChanges: map[string]string{"infra/a/main.tf": "changed\n", "app/main.go": "\n"},
+	},
+	{
+		name:  "changed-since-root-config",
+		args:  []string{"--changed-since=HEAD~1"},
+		files: map[string]string{"pantalon.yaml": header + "metadata: {name: root}\n", "README.md": "hi\n"},
+		// A configuration at the root contains every file, including root files.
+		gitChanges: map[string]string{"README.md": "changed\n"},
+	},
+	{
+		name: "changed-since-unusual-file-names",
+		args: []string{"--changed-since=HEAD~1"},
+		files: map[string]string{
+			"a/pantalon.yaml": header + "metadata: {name: a}\n",
+			"b/pantalon.yaml": header + "metadata: {name: b}\n",
+		},
+		// A newline in a name must not be read as a second path, "b/x.tf".
+		gitChanges: map[string]string{"a/evil\nb/x.tf": "\n", "a/-dash [1] *.tf": "\n"},
+	},
+	{
+		name:       "changed-since-range",
+		args:       []string{"--changed-since=HEAD~1..HEAD"},
+		files:      map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
+		gitChanges: map[string]string{"a/main.tf": "\n"},
+	},
+	{
+		name:       "changed-since-symmetric-range",
+		args:       []string{"--changed-since=HEAD~1...HEAD"},
+		files:      map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
+		gitChanges: map[string]string{"a/main.tf": "\n"},
+	},
+	{
+		name:       "changed-since-tree",
+		args:       []string{"--changed-since=HEAD:a"},
+		files:      map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
+		gitChanges: map[string]string{"a/main.tf": "\n"},
+	},
+	{
+		name:       "changed-since-no-parent",
+		args:       []string{"--changed-since=HEAD~2"},
+		files:      map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
+		gitChanges: map[string]string{},
 	},
 	{
 		name:       "changed-since-no-changes",
@@ -173,7 +215,7 @@ context:
 	},
 	{
 		name:  "changed-since-not-git-repo",
-		args:  []string{"--changed-since=HEAD^1"},
+		args:  []string{"--changed-since=HEAD~1"},
 		files: map[string]string{"a/pantalon.yaml": header + "metadata: {name: a}\n"},
 	},
 	{name: "changed-since-empty", args: []string{"--changed-since="}},
@@ -246,11 +288,7 @@ func runCLI(t *testing.T, c cliCase) string {
 		require.NoError(t, err)
 		dir = abs
 	}
-	for name, content := range c.files {
-		p := filepath.Join(dir, name)
-		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
-	}
+	writeFiles(t, dir, c.files)
 
 	if c.gitChanges != nil {
 		gitCommit(t, dir, "base")
@@ -268,7 +306,8 @@ func runCLI(t *testing.T, c cliCase) string {
 
 	cmd := exec.Command(binary, c.args...)
 	cmd.Dir = filepath.Join(dir, c.subdir)
-	cmd.Env = append(os.Environ(), "GITHUB_ACTIONS=")
+	// Stop git finding a repository above the fixture, e.g. when TMPDIR is in one.
+	cmd.Env = append(gitEnv(), "GITHUB_ACTIONS=", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
 	cmd.Env = append(cmd.Env, c.env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -284,24 +323,81 @@ func runCLI(t *testing.T, c cliCase) string {
 	return fmt.Sprintf("exit: %d\n--- stdout ---\n%s--- stderr ---\n%s", code, stdout.String(), stderrText)
 }
 
-// gitCommit commits everything in dir, creating the repository if needed,
-// isolated from the user's git configuration.
+// gitEnv is the environment without inherited GIT_* variables (a git hook
+// running the tests may set GIT_DIR, which would redirect every git command)
+// and isolated from the user's git configuration.
+func gitEnv() []string {
+	env := make([]string, 0)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	return append(env,
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+	)
+}
+
+// git runs git in dir with gitEnv.
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = gitEnv()
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v: %s", args, out)
+}
+
+// gitCommit commits everything in dir, creating the repository if needed.
 func gitCommit(t *testing.T, dir, msg string) {
 	t.Helper()
-	for _, args := range [][]string{
-		{"init", "-q"},
-		{"add", "-A"},
-		{"commit", "-q", "--allow-empty", "-m", msg},
-	} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(),
-			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
-			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "git %v: %s", args, out)
+	git(t, dir, "init", "-q")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
+}
+
+// A submodule bump is reported by git as one path, the submodule itself. It
+// must select configurations depending on it and configurations inside it.
+func TestCLIChangedSinceSubmodule(t *testing.T) {
+	sub := t.TempDir()
+	writeFiles(t, sub, map[string]string{
+		"main.tf":           "\n",
+		"net/pantalon.yaml": header + "metadata: {name: inside-submodule}\n",
+	})
+	gitCommit(t, sub, "v1")
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"a/pantalon.yaml": header + "metadata: {name: depends-on-submodule}\ndependencies: {paths: [vendor/mods]}\n",
+		"b/pantalon.yaml": header + "metadata: {name: unrelated}\n",
+	})
+	git(t, dir, "init", "-q")
+	git(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "vendor/mods")
+	gitCommit(t, dir, "base")
+
+	writeFiles(t, sub, map[string]string{"main.tf": "changed\n"})
+	gitCommit(t, sub, "v2")
+	git(t, filepath.Join(dir, "vendor/mods"), "pull", "-q", "origin", "HEAD")
+	gitCommit(t, dir, "bump")
+
+	cmd := exec.Command(binary, "--changed-since=HEAD~1", "--output-format=yaml")
+	cmd.Dir = dir
+	cmd.Env = append(gitEnv(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	assert.Contains(t, string(out), "name: depends-on-submodule")
+	assert.Contains(t, string(out), "name: inside-submodule")
+	assert.NotContains(t, string(out), "name: unrelated")
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
 	}
 }
 

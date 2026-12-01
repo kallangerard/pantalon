@@ -1,0 +1,4 @@
+exit: 1
+--- stdout ---
+--- stderr ---
+Error filtering items: revision "HEAD:a" does not name a single commit (ranges such as A..B are not supported); in a shallow clone, fetch enough history to include it

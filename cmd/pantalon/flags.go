@@ -77,7 +77,7 @@ Examples:
   pantalon --output-format=yaml
   pantalon --version
   pantalon --changed-dirs='["terraform/compute/environments/dev"]'
-  pantalon --changed-since=HEAD^1
+  pantalon --changed-since=HEAD~1
   pantalon --path-glob='terraform/compute/**'
   pantalon --path-glob='terraform/compute/**' --path-glob='terraform/data/**'
   pantalon -l 'environment=prod'

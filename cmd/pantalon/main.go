@@ -36,7 +36,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	outputFormat := fs.String("output-format", "json", "Output format: json or yaml")
 	changedDirs := fs.String("changed-dirs", "", `JSON array of changed directories; filters output to matching configs (e.g. '["terraform/compute/environments/dev"]')`)
 	var changedSince changedSinceFlag
-	fs.Var(&changedSince, "changed-since", "Git revision; filters output to configs touched by files changed between it and HEAD (e.g. 'HEAD^1')")
+	fs.Var(&changedSince, "changed-since", "Git revision; filters output to configs touched by files changed between it and HEAD (e.g. 'HEAD~1')")
 	var globs pathGlobs
 	fs.Var(&globs, "path-glob", "Doublestar glob pattern to filter configurations by directory path (repeatable, OR logic)")
 	var selector selectorFlag

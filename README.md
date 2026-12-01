@@ -223,7 +223,7 @@ pantalon --output-format=yaml
 Pantalon can filter configurations to those touched by files changed between a git revision and `HEAD`:
 
 ```shell
-pantalon --output-format=yaml --changed-since=origin/main
+pantalon --output-format=yaml --changed-since="$(git merge-base origin/main HEAD)"
 ```
 
 Pantalon runs `git` itself, so no other tooling is needed. A changed file selects a configuration when:
@@ -235,7 +235,23 @@ Deleted files count as changes, and a moved file counts at both its old and new 
 
 A file never selects configurations *below* its own directory, so changing `README.md` at the repository root, or `terraform/compute/variables.tf`, does not select every configuration under it. The exception is a configuration at the repository root itself, which contains every file.
 
-The revision must be present in the checkout. In a `pull_request` workflow, `actions/checkout` checks out a merge commit whose first parent is the base branch, so `HEAD^1` selects exactly the pull request's changes with `fetch-depth: 2`:
+A changed git submodule selects configurations that list it in `dependencies.paths`, and any configurations inside it, since anything in it may have changed.
+
+The diff is between exactly two commits: the revision and `HEAD`. A branch name such as `origin/main` compares against the branch's tip, so a branch that is behind also picks up everything `main` changed since; use the merge base, as above, to select only the branch's own changes. Ranges such as `A..B` or `A...B` are rejected, as is any revision that does not resolve to one commit, rather than silently selecting nothing.
+
+#### Choosing the revision in GitHub Actions
+
+The revision must be present in the checkout, and the right one depends on the event. Using the wrong one silently skips changes, so take care when copying a workflow to another event.
+
+| Event | Checkout | `--changed-since` |
+|---|---|---|
+| `pull_request` (default checkout of the merge commit) | `fetch-depth: 2` | `HEAD~1` |
+| `push` | `fetch-depth: 0` | `${{ github.event.before }}` |
+| `merge_group` | `fetch-depth: 0` | `${{ github.event.merge_group.base_sha }}` |
+
+- `HEAD~1` is only correct for the default `pull_request` checkout. There, `HEAD` is a merge commit whose first parent is the base branch. Under `push`, or with `ref: ${{ github.event.pull_request.head.sha }}`, `HEAD~1` covers only the last commit and misses the rest.
+- On `push`, `github.event.before` is all zeros when a branch is created, and may be unreachable after a force push. Both fail the job instead of guessing.
+- `pull_request_target` checks out the base branch, not the pull request, so none of these apply.
 
 ```yaml
     - uses: actions/checkout@v4
@@ -243,10 +259,10 @@ The revision must be present in the checkout. In a `pull_request` workflow, `act
         fetch-depth: 2
 
     - name: Get Pantalon Configs
-      run: pantalon --changed-since=HEAD^1
+      run: pantalon --changed-since=HEAD~1
 ```
 
-An empty or unknown revision is an error rather than selecting everything, so a mis-templated CI variable fails the job. `--changed-since` cannot be combined with `--changed-dirs`.
+An empty or unresolvable revision is an error rather than selecting everything, so a mis-templated CI variable fails the job. `--changed-since` cannot be combined with `--changed-dirs`.
 
 ### Changed Directories
 

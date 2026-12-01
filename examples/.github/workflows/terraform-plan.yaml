@@ -18,7 +18,9 @@ jobs:
 
     steps:
       # pull_request checks out a merge commit; depth 2 includes its first
-      # parent (the base branch), which --changed-since=HEAD^1 diffs against.
+      # parent (the base branch), which --changed-since=HEAD~1 diffs against.
+      # HEAD~1 is only right for this pull_request checkout: for push or
+      # merge_group, see "Choosing the revision" in the README.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -43,7 +45,7 @@ jobs:
       - name: Get Pantalon Configs
         id: pantalon
         run: |
-          CONFIGS=$(pantalon --changed-since=HEAD^1)
+          CONFIGS=$(pantalon --changed-since=HEAD~1)
 
           echo "Configs: "
           echo "$CONFIGS" | jq '.'

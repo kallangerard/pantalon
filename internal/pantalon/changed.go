@@ -44,46 +44,58 @@ func ParseChangedDirs(j []byte) ([]string, error) {
 // A configuration is selected when a changed directory is within its own
 // directory (or contains it), or matches its dependencies.paths.
 func ChangedFiles(allItems []ConfigurationItem, changedDirs []string) ([]ConfigurationItem, error) {
-	return selectChanged(allItems, changedDirs, true)
+	return selectChanged(allItems, nil, changedDirs)
 }
 
-// ChangedPaths filters configurations by changed file paths, such as those
-// reported by git. A file selects a configuration when it is within the
-// configuration's directory, or its directory matches dependencies.paths.
+// ChangedDirsWithin filters configurations by the directories that contain
+// changed files, such as those from GitChangedDirs. A directory selects a
+// configuration when it is within the configuration's directory, or matches
+// dependencies.paths.
 //
-// Unlike ChangedFiles, a file never selects the configurations below its own
-// directory, so a changed README.md at the repository root selects nothing.
-func ChangedPaths(allItems []ConfigurationItem, changedFiles []string) ([]ConfigurationItem, error) {
-	dirs := make([]string, len(changedFiles))
-	for i, f := range changedFiles {
-		dirs[i] = path.Dir(f)
-	}
-	return selectChanged(allItems, dirs, false)
+// Unlike ChangedFiles, a directory never selects the configurations below it,
+// so a changed README.md at the repository root (dir ".") selects nothing.
+// The exception is opaque, for directories such as submodules whose whole
+// contents may have changed: those also select configurations below them.
+func ChangedDirsWithin(allItems []ConfigurationItem, dirs, opaque []string) ([]ConfigurationItem, error) {
+	return selectChanged(allItems, dirs, opaque)
 }
 
-// selectChanged keeps configurations matched by any of dirs. With
-// includeParents, a dir containing a configuration's directory matches it too.
-func selectChanged(allItems []ConfigurationItem, dirs []string, includeParents bool) ([]ConfigurationItem, error) {
+// selectChanged keeps configurations matched by any of dirs or parentDirs.
+// A parentDir also matches the configurations below it.
+func selectChanged(allItems []ConfigurationItem, dirs, parentDirs []string) ([]ConfigurationItem, error) {
 	filteredCfgs := make([]ConfigurationItem, 0)
 
 	for _, cfg := range allItems {
-		for _, dir := range dirs {
-			matched := isWithin(dir, cfg.Dir) || (includeParents && isWithin(cfg.Dir, dir))
-			if !matched && cfg.Dependencies != nil {
-				var err error
-				matched, err = matchesDependencyPaths(dir, cfg.Dependencies.Paths)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if matched {
-				filteredCfgs = append(filteredCfgs, cfg)
-				break
-			}
+		matched, err := anyChanged(cfg, dirs, false)
+		if err == nil && !matched {
+			matched, err = anyChanged(cfg, parentDirs, true)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if matched {
+			filteredCfgs = append(filteredCfgs, cfg)
 		}
 	}
 
 	return filteredCfgs, nil
+}
+
+// anyChanged reports whether any of dirs selects cfg. With includeParents, a
+// dir containing the configuration's directory selects it too.
+func anyChanged(cfg ConfigurationItem, dirs []string, includeParents bool) (bool, error) {
+	for _, dir := range dirs {
+		if isWithin(dir, cfg.Dir) || (includeParents && isWithin(cfg.Dir, dir)) {
+			return true, nil
+		}
+		if cfg.Dependencies != nil {
+			matched, err := matchesDependencyPaths(dir, cfg.Dependencies.Paths)
+			if matched || err != nil {
+				return matched, err
+			}
+		}
+	}
+	return false, nil
 }
 
 // isWithin reports whether dir equals parent or is a descendant of it,
