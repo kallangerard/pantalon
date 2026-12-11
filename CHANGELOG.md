@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.1](https://github.com/kallangerard/pantalon/compare/v0.6.0...v0.6.1) (2026-12-10)
+
+
+### Miscellaneous
+
+* **deps:** update actions/setup-go action to v7.1.0 ([#126](https://github.com/kallangerard/pantalon/issues/126)) ([c4e61e9](https://github.com/kallangerard/pantalon/commit/c4e61e92d2898cfdb6e22813ffe157a1b4a6f71e))
+* **deps:** update goreleaser/goreleaser to v2.20.3 ([#128](https://github.com/kallangerard/pantalon/issues/128)) ([6cb0682](https://github.com/kallangerard/pantalon/commit/6cb06827afb6a4356508ecf527d1141a01798521))
+* **deps:** update goreleaser/goreleaser to v2.20.4 ([#131](https://github.com/kallangerard/pantalon/issues/131)) ([2c9765e](https://github.com/kallangerard/pantalon/commit/2c9765e27bdaa3f2bd30c8d06b975256099654d8))
+* **deps:** update module github.com/bmatcuk/doublestar/v4 to v4.10.7 ([#129](https://github.com/kallangerard/pantalon/issues/129)) ([dc511c7](https://github.com/kallangerard/pantalon/commit/dc511c7d0a21597c161eae4673bd469e9c5475f0))
+
 ## [0.6.0](https://github.com/kallangerard/pantalon/compare/v0.5.1...v0.6.0) (2026-11-21)
 
 
