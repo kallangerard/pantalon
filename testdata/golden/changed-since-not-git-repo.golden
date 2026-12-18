@@ -1,0 +1,4 @@
+exit: 1
+--- stdout ---
+--- stderr ---
+Error filtering items: git rev-parse: fatal: not a git repository (or any of the parent directories): .git

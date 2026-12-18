@@ -1,0 +1,5 @@
+exit: 0
+--- stdout ---
+[{"name": "a", "path": "a/pantalon.yaml", "dir": "a", "labels": {}, "context": {}}, {"name": "b", "path": "b/pantalon.yaml", "dir": "b", "labels": {}, "context": {}}, {"name": "d", "path": "d/pantalon.yaml", "dir": "d", "labels": {}, "dependencies": {"paths": ["modules/**"]}, "context": {}}]
+
+--- stderr ---

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseChangedDirs_ReturnsArrayOfDirectoryPaths(t *testing.T) {
@@ -459,4 +460,102 @@ func TestChangedDirs_Dependencies(t *testing.T) {
 			assert.Equal(t, tt.want, len(filteredCfgs) == 1)
 		})
 	}
+}
+
+// ChangedDirsWithin takes the directories of changed files, so a change only
+// selects the configuration that contains it; it never cascades to
+// configurations below its directory.
+func TestChangedDirsWithin(t *testing.T) {
+	tests := []struct {
+		name       string
+		cfgPath    string
+		deps       []string
+		changedDir string
+		want       bool
+	}{
+		{"file in config dir", "a/dev/pantalon.yaml", nil, "a/dev", true},
+		{"file below config dir", "a/dev/pantalon.yaml", nil, "a/dev/modules/x", true},
+		{"root file does not select child config", "a/dev/pantalon.yaml", nil, ".", false},
+		{"parent dir file does not select child config", "a/dev/pantalon.yaml", nil, "a", false},
+		{"sibling with shared prefix", "a/dev/pantalon.yaml", nil, "a/dev-2", false},
+		{"root config selected by any file", "pantalon.yaml", nil, "a/dev", true},
+		{"root config selected by root file", "pantalon.yaml", nil, ".", true},
+		{"dependency matches dir", "a/dev/pantalon.yaml", []string{"modules/**"}, "modules/net", true},
+		{"dependency matches base dir", "a/dev/pantalon.yaml", []string{"modules/**"}, "modules", true},
+		{"negated dependency", "a/dev/pantalon.yaml", []string{"modules/**", "!modules/old"}, "modules/old", false},
+		// A file directly in "modules" has dir "modules", which "modules/*" does not match.
+		{"dependency matches dirs not files", "a/dev/pantalon.yaml", []string{"modules/*"}, "modules", false},
+		{"root dependency selects on root file", "a/dev/pantalon.yaml", []string{"."}, ".", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, err := MarshalItems([]TerraformConfiguration{
+				{Metadata: Metadata{Name: "item1"}, Dependencies: Dependencies{Paths: tt.deps}, Path: tt.cfgPath},
+			})
+			require.NoError(t, err)
+
+			filteredCfgs, err := ChangedDirsWithin(items, []string{tt.changedDir}, nil)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, len(filteredCfgs) == 1,
+				"config %q (deps %v), changed dir %q: selected=%v", tt.cfgPath, tt.deps, tt.changedDir, len(filteredCfgs) == 1)
+		})
+	}
+}
+
+func TestChangedDirsWithin_SeveralConfigsAndDirs(t *testing.T) {
+	items, err := MarshalItems([]TerraformConfiguration{
+		{Metadata: Metadata{Name: "a"}, Path: "a/pantalon.yaml"},
+		{Metadata: Metadata{Name: "b"}, Path: "b/pantalon.yaml"},
+		{Metadata: Metadata{Name: "c"}, Path: "c/pantalon.yaml"},
+	})
+	require.NoError(t, err)
+
+	// Two changes in c and one in a: each selected once, in discovery order.
+	filteredCfgs, err := ChangedDirsWithin(items, []string{"c", "a/x", "c/y", "."}, nil)
+	require.NoError(t, err)
+
+	names := make([]string, 0)
+	for _, cfg := range filteredCfgs {
+		names = append(names, cfg.Name)
+	}
+	assert.Equal(t, []string{"a", "c"}, names)
+}
+
+func TestChangedDirsWithin_NoDirsSelectsNothing(t *testing.T) {
+	items, err := MarshalItems([]TerraformConfiguration{{Metadata: Metadata{Name: "item1"}, Path: "pantalon.yaml"}})
+	require.NoError(t, err)
+	filteredCfgs, err := ChangedDirsWithin(items, nil, nil)
+	assert.NoError(t, err)
+	assert.Empty(t, filteredCfgs)
+}
+
+func TestChangedDirsWithin_BadDependencyPatternErrors(t *testing.T) {
+	items, err := MarshalItems([]TerraformConfiguration{
+		{Metadata: Metadata{Name: "a"}, Dependencies: Dependencies{Paths: []string{"[["}}, Path: "a/pantalon.yaml"},
+	})
+	require.NoError(t, err)
+	_, err = ChangedDirsWithin(items, []string{"modules"}, nil)
+	assert.Error(t, err)
+}
+
+// A changed submodule may have changed anything inside it, so it selects
+// configurations below it as well as ones depending on it.
+func TestChangedDirsWithin_OpaqueDirs(t *testing.T) {
+	items, err := MarshalItems([]TerraformConfiguration{
+		{Metadata: Metadata{Name: "inside"}, Path: "vendor/mods/net/pantalon.yaml"},
+		{Metadata: Metadata{Name: "depends"}, Dependencies: Dependencies{Paths: []string{"vendor/mods"}}, Path: "a/pantalon.yaml"},
+		{Metadata: Metadata{Name: "unrelated"}, Path: "b/pantalon.yaml"},
+	})
+	require.NoError(t, err)
+
+	filteredCfgs, err := ChangedDirsWithin(items, nil, []string{"vendor/mods"})
+	require.NoError(t, err)
+
+	names := make([]string, 0)
+	for _, cfg := range filteredCfgs {
+		names = append(names, cfg.Name)
+	}
+	assert.Equal(t, []string{"inside", "depends"}, names)
 }
