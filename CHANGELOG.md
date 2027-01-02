@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.2](https://github.com/kallangerard/pantalon/compare/v0.6.1...v0.6.2) (2027-01-02)
+
+
+### Miscellaneous
+
+* add commit message instructions for Copilot ([5123955](https://github.com/kallangerard/pantalon/commit/5123955be851c43c24908810890ecbb1d6a74002))
+* **deps:** update github-actions minor/patch ([#134](https://github.com/kallangerard/pantalon/issues/134)) ([6462a58](https://github.com/kallangerard/pantalon/commit/6462a58df1bb5f1608f9f17367c4b0d9650d5c71))
+* **deps:** update github-actions minor/patch ([#135](https://github.com/kallangerard/pantalon/issues/135)) ([b399443](https://github.com/kallangerard/pantalon/commit/b399443433ff41d3b091874c37a05ca90f1c4ca9))
+* **deps:** update goreleaser/goreleaser to v2.20.5 ([#132](https://github.com/kallangerard/pantalon/issues/132)) ([7f961b0](https://github.com/kallangerard/pantalon/commit/7f961b0c99002b63c61ca0f03caa0ce0e06fe56c))
+* **deps:** update module github.com/bmatcuk/doublestar/v4 to v4.10.9 ([#136](https://github.com/kallangerard/pantalon/issues/136)) ([f7aac75](https://github.com/kallangerard/pantalon/commit/f7aac75e81e3b109d2a840e87ee394910da0dab5))
+
 ## [0.6.1](https://github.com/kallangerard/pantalon/compare/v0.6.0...v0.6.1) (2026-12-10)
 
 
